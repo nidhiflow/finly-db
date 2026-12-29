@@ -42,7 +42,7 @@ jobs:
 
       - name: Validate schema
         run: |
-          PGPASSWORD=testpass psql -h localhost -U finly_test -d finly_test -f schema/001_initial_schema.sql
+          PGPASSWORD=testpass psql -v ON_ERROR_STOP=1 -h localhost -U finly_test -d finly_test -f schema/001_initial_schema.sql
         env:
           PGPASSWORD: testpass
 
@@ -50,7 +50,7 @@ jobs:
         run: |
           for f in migrations/*.sql; do
             echo "Running $f..."
-            PGPASSWORD=testpass psql -h localhost -U finly_test -d finly_test -f "$f"
+            PGPASSWORD=testpass psql -v ON_ERROR_STOP=1 -h localhost -U finly_test -d finly_test -f "$f"
           done
 
   test:
@@ -129,7 +129,7 @@ jobs:
           
           if [ -z "$TABLE_EXISTS" ] || [ "$TABLE_EXISTS" = "null" ]; then
             echo "Database is not initialized. Applying initial schema first..."
-            psql "$CLEAN_DATABASE_URL" -f schema/001_initial_schema.sql
+            psql -v ON_ERROR_STOP=1 "$CLEAN_DATABASE_URL" -f schema/001_initial_schema.sql
           else
             echo "Database already initialized. Skipping schema creation."
           fi
@@ -137,5 +137,5 @@ jobs:
           # Run incremental migrations
           for f in migrations/*.sql; do
             echo "Applying $f..."
-            psql "$CLEAN_DATABASE_URL" -f "$f"
+            psql -v ON_ERROR_STOP=1 "$CLEAN_DATABASE_URL" -f "$f"
           done
