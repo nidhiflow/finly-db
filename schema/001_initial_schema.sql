@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS accounts (
     name TEXT NOT NULL,
     type TEXT NOT NULL,
     balance NUMERIC DEFAULT 0,
+    bank_name TEXT,
+    payment_modes TEXT[],
     icon TEXT,
     color TEXT,
     created_at TIMESTAMP DEFAULT NOW()
@@ -38,6 +40,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     type TEXT NOT NULL,
     amount NUMERIC NOT NULL,
+    payment_method TEXT,
     category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
     subcategory_id TEXT,
     account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
