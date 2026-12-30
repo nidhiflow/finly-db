@@ -1,170 +1,62 @@
-<h1 align="center">🗄️ Finly Database</h1>
+# Finly database
 
-<p align="center">
-  <strong>📐 PostgreSQL schema, migrations, and seed data for the Finly application</strong>
-</p>
+PostgreSQL 16 schema, migrations and seed definitions for [Finly](https://nidhiflow.in).
+The production database is hosted on Neon. Source is versioned separately from runtime data.
 
-<p align="center">
-  <a href="https://github.com/nidhiflow/finly-frontend">🖥️ Frontend Repo</a> •
-  <a href="https://github.com/nidhiflow/finly-backend">⚙️ Backend Repo</a>
-</p>
+## Repositories and contracts
 
-<p align="center">
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" />
-  <img src="https://img.shields.io/badge/Neon-Serverless-00E5A0?logo=neon&logoColor=white" />
-  <img src="https://img.shields.io/badge/License-Private-red" />
-</p>
+- [Frontend — Finlyfd](https://github.com/nidhiflow/Finlyfd)
+- [Backend — Finlyfe-Backend](https://github.com/nidhiflow/Finlyfe-Backend)
+- [Database — finly-db](https://github.com/nidhiflow/finly-db)
+- [Architecture and cross-repository dependency map](https://github.com/nidhiflow/Finlyfe-Backend/blob/main/docs/ARCHITECTURE.md)
+- [Generated API inventory](https://github.com/nidhiflow/Finlyfe-Backend/blob/main/docs/openapi.json)
 
----
+## Schema and migration sequence
 
-## 📖 About
+`schema/001_initial_schema.sql` bootstraps the database. Apply every SQL migration in order.
+Do not assume the bootstrap file alone represents the current schema.
 
-This repository is the **single source of truth** for the Finly application's database. It contains the full schema definition, incremental migration scripts, and documentation of default seed data.
+| Migration | Purpose |
+|---|---|
+| 001 | Recurring transaction columns |
+| 002 | Parent accounts |
+| 003 | Goal/account/category relationships |
+| 004 | Schema optimization and synchronization |
+| 005 | Repeat frequency |
+| 006 | Detailed recurrence |
+| 007 | Transaction title |
+| 008 | Page analytics |
+| 009 | Recurring-due indexes |
+| 010 | Goal contributions, passkeys and OAuth state |
+| 011 | Account payment modes and transaction method |
+| 012 | Entitlements, login events, support, audit and transaction recovery |
+| 013 | Runtime/SQL schema alignment: payments, user and goal fields, indexes and ownership |
 
----
+## Current table groups (after all migrations)
 
-## 📁 Repository Structure
+| Domain | Tables |
+|---|---|
+| Identity/security | users, otp_codes, login_devices, login_events, passkey_credentials, passkey_challenges, drive_oauth_states |
+| Ledger | accounts, categories, transactions, deleted_transactions, bookmarks (legacy) |
+| Planning | budgets, savings_goals, goal_contributions, settings |
+| Subscription | payments, coupon_redemptions |
+| Support/operations | support_tickets, admin_audit_log, page_analytics |
+| AI | ai_chat_messages |
 
-```
-finly-db/
-├── schema/
-│   └── 001_initial_schema.sql       # 🏗️ Complete database schema
-├── migrations/
-│   ├── 001_add_repeat_columns.sql   # 🔄 Add recurring transaction support
-│   ├── 002_add_account_parent.sql   # 🏦 Add sub-account hierarchy
-│   └── 003_add_goals_relations.sql  # 🎯 Link goals to categories & accounts
-├── seeds/
-│   └── default_categories.sql       # 📋 Default expense & income categories
-└── README.md
-```
+All customer-facing reads/writes must enforce user ownership in the API. Built-in categories are shared identifiers, not necessarily rows in categories. The runtime schema previously removed category-related foreign keys for compatibility; ownership keys must remain. Migration 013 restores the budget user ownership FK without deleting legacy rows; if orphans exist it remains NOT VALID until they are reviewed.
 
----
-
-## 🏗️ Database Schema
-
-### 📊 Tables Overview
-
-| Table | Description | Key Relations |
-|-------|-------------|---------------|
-| `users` | User accounts | — |
-| `accounts` | Financial accounts (cash, bank, credit card) | → `users`, self-referencing (sub-accounts) |
-| `categories` | Expense/income categories | → `users`, self-referencing (subcategories) |
-| `transactions` | Financial transactions | → `users`, `accounts`, `categories` |
-| `budgets` | Monthly budget limits | → `users`, `categories` |
-| `savings_goals` | Savings goal tracking | → `users`, `categories`, `accounts` |
-| `settings` | User preferences (currency, theme) | → `users` |
-| `ai_chat_messages` | AI assistant conversation history | → `users` |
-| `otp_codes` | Email verification codes | — |
-| `login_devices` | Device tracking for security | → `users` |
-| `bookmarks` | Saved transactions | → `users`, `transactions` |
-
-### 🔗 Entity Relationship
-
-```
-users
- ├── accounts (1:N) ──── transactions (N:1)
- ├── categories (1:N) ── transactions (N:1)
- ├── budgets (1:N)
- ├── savings_goals (1:N)
- ├── settings (1:N)
- ├── ai_chat_messages (1:N)
- ├── login_devices (1:N)
- └── bookmarks (1:N) ── transactions (N:1)
-```
-
----
-
-## 🚀 Usage
-
-### Fresh Install
-
-Apply the complete schema to a new database:
+## Local development (disposable database only)
 
 ```bash
-psql $DATABASE_URL -f schema/001_initial_schema.sql
+psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f schema/001_initial_schema.sql
+for file in migrations/*.sql; do
+  psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$file" || exit 1
+done
 ```
 
-### Run Migrations
+Set TEST_DATABASE_URL to a fresh local test PostgreSQL database, never the production URL.
+Backend CI compares columns, types, nullability, defaults, constraints and indexes of independently installed runtime and SQL schemas in two isolated PGlite databases, then checks replay. GitHub Actions also validates SQL on PostgreSQL 16. Keep backend db/schema.js and incremental SQL migrations compatible in the same release; never expose Neon credentials or customer records to Graphify.
 
-Apply incremental changes to an existing database:
+## Release order
 
-```bash
-psql $DATABASE_URL -f migrations/001_add_repeat_columns.sql
-psql $DATABASE_URL -f migrations/002_add_account_parent.sql
-psql $DATABASE_URL -f migrations/003_add_goals_relations.sql
-```
-
----
-
-## 📋 Default Categories
-
-When a new user registers, the backend automatically seeds these default categories:
-
-### 💸 Expense Categories (15)
-
-| Category | Subcategories |
-|----------|---------------|
-| 🍔 Food | Breakfast, Lunch, Dinner, Hot Beverage, Cold Beverages, Alcoholic Beverages, Junk Snacks, Healthy Snacks, Online Orders |
-| 🎬 Entertainment | Theater, Stage Shows, Passive Games, OTT Subscriptions, DTH |
-| 🏡 Household | Appliances, Furnitures, Kitchen Items, Decoratives, Repair and Maintenance, Utility Items, Rent |
-| 🏥 Health | Gym, Active Games, Supplements, Medicines, Doctor Consultation, Labs and Tests |
-| 📈 Investments | Real Estate, Physical Gold, ETF, Stocks, Mutual Funds, Bonds, Digital Gold, Life Insurance, Health Insurance, Knowledge |
-| 💅 Personal Care | Clothing, Clothing Accessories, Cosmetics, Parlour, Beauty Accessories |
-| 🛒 Home Provisions | Online Grocery, Shop Grocery, Online Veggies, Shop Veggies, Online Fruits, Shop Fruits, Dairy, Meat |
-| 📱 Recharges | Mobile Recharges, Wifi Bill |
-| 🏦 Debts | Housing EMI, Credit Card EMI, Gold EMI, Friends, Family, Personal EMI |
-| 🎁 Gifts | Family, Friends, Public |
-| ✈️ Travel | Train, Bus, Car, Flight, Taxi, Toll |
-| 🚗 Vehicle | Car Fuel, Bike Fuel, Car Maintenance, Bike Maintenance, Others |
-| 🏖️ Vacation & Outing | Train, Bus, Car, Toll, Flight, Taxi, Entrance Fee, Breakfast, Lunch, Dinner, Snacks, Alcoholic Beverages |
-| 🏛️ Government | ITR, Property Tax, Government Fees |
-| 💡 Home Utilities | EB, Gas |
-
-### 💰 Income Categories (5)
-
-| Category | Icon |
-|----------|------|
-| Salary | 💰 |
-| Business | 💼 |
-| Freelancing | 💻 |
-| Debt and Loan | 🏦 |
-| Gifts and Rewards | 🎁 |
-
----
-
-## 🔄 CI/CD Pipeline
-
-Every push to `main` (affecting `schema/` or `migrations/`) triggers:
-
-```
-✅ Build → Spin up test PostgreSQL → Validate schema → Run all migrations
-🔍 Test  → SonarQube scan (code quality)
-🚀 Deploy → Apply migrations to production database
-```
-
----
-
-## 🔒 Hosting
-
-| Environment | Provider | Details |
-|-------------|----------|---------|
-| **Production** | Neon | Serverless PostgreSQL, auto-scaling |
-| **CI Testing** | GitHub Actions | Ephemeral PostgreSQL 16 container |
-
----
-
-## 🏗️ Architecture
-
-This database repo is part of the **Finly microservices architecture**:
-
-| Service | Repository | Description |
-|---------|------------|-------------|
-| **Frontend** | [`finly-frontend`](https://github.com/nidhiflow/finly-frontend) | React SPA |
-| **Backend** | [`finly-backend`](https://github.com/nidhiflow/finly-backend) | Express.js REST API |
-| **Database** | [`finly-db`](https://github.com/nidhiflow/finly-db) | PostgreSQL schema & migrations (this repo) |
-
----
-
-<p align="center">
-  Made with ❤️ by <a href="https://github.com/nidhiflow">NidhiFlow</a>
-</p>
+For compatible schema additions, merge and verify the database migration first, then backend, then frontend. Review the migration and back up the database before destructive or incompatible changes. Prefer expand/contract migrations. The production migration pipeline retains its existing Neon secret; cross-repository checks use disposable databases and no production credentials.
