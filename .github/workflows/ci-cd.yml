@@ -76,6 +76,10 @@ jobs:
 
   deploy:
     name: Deploy
+    environment: production
+    concurrency:
+      group: finly-production-database
+      cancel-in-progress: false
     needs: [build, test]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main'
